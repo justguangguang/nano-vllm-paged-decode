@@ -3,6 +3,8 @@ from torch import nn
 import torch.distributed as dist
 from transformers import Qwen3Config
 
+from nanovllm.layers.decode_prep import fused_decode_prep
+from nanovllm.utils.context import get_context
 from nanovllm.layers.activation import SiluAndMul
 from nanovllm.layers.attention import Attention
 from nanovllm.layers.layernorm import RMSNorm
@@ -79,6 +81,14 @@ class Qwen3Attention(nn.Module):
         q = q.view(-1, self.num_heads, self.head_dim)
         k = k.view(-1, self.num_kv_heads, self.head_dim)
         v = v.view(-1, self.num_kv_heads, self.head_dim)
+        if self.attn.fuse_decode_prep and not get_context().is_prefill:
+            if self.qkv_bias:
+                raise ValueError("Fused decode prep expects Qwen3 with per-head Q/K norms")
+            q = fused_decode_prep(qkv, positions, self.rotary_emb.cos_sin_cache,
+                                  self.q_norm.weight, self.k_norm.weight, self.q_norm.eps,
+                                  get_context().slot_mapping, self.attn.k_cache, self.attn.v_cache)
+            o = self.attn(q, k, v, cache_written=True)
+            return self.o_proj(o.flatten(1, -1))
         if not self.qkv_bias:
             q = self.q_norm(q)
             k = self.k_norm(k)

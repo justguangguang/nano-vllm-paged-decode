@@ -17,7 +17,15 @@ class Config:
     kvcache_block_size: int = 256
     num_kvcache_blocks: int = -1
 
+    fuse_decode_prep: bool = False
+    decode_attention_backend: str = "flash_attn"
+    decode_kv_splits: int = 1
+
     def __post_init__(self):
+        if self.decode_attention_backend not in ("flash_attn", "triton", "triton_gqa"):
+            raise ValueError("decode_attention_backend must be flash_attn, triton or triton_gqa")
+        if not 1 <= self.decode_kv_splits <= 128:
+            raise ValueError("decode_kv_splits must be between 1 and 128")
         assert os.path.isdir(self.model)
         assert self.kvcache_block_size % 256 == 0
         assert 1 <= self.tensor_parallel_size <= 8
